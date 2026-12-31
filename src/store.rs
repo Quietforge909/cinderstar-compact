@@ -393,7 +393,11 @@ fn relative_lexical_path(canon_ws: &Path, joined: &Path, candidate: &Path) -> Re
     ))
 }
 
-pub fn resolve_confined_file(workspace_root: &Path, raw_path: &str) -> Result<(PathBuf, String), String> {
+fn resolve_confined_file_with_alias(
+    workspace_root: &Path,
+    lexical_workspace_root: Option<&Path>,
+    raw_path: &str,
+) -> Result<(PathBuf, String), String> {
     let trimmed = raw_path.trim();
     if trimmed.is_empty() {
         return Err("File path must be non-empty".to_owned());
@@ -434,11 +438,16 @@ pub fn resolve_confined_file(workspace_root: &Path, raw_path: &str) -> Result<(P
     } else {
         canon_ws.join(candidate_path)
     };
-    // Verify lexical confinement and walk intermediate components of the UN-canonicalized
-    // path BEFORE querying any leaf metadata or calling canonicalize(). This prevents both
-    // symlink/junction walk bypasses (case-mismatch/8.3/alias) and existence/type oracles
-    // for paths outside canon_ws.
-    let rel_pre = relative_lexical_path(&canon_ws, &joined, candidate_path)?;
+    // Verify lexical confinement BEFORE querying any metadata or calling canonicalize().
+    // Fall back to the caller's original lexical workspace root so Windows 8.3 short paths
+    // (RUNNER~1) and macOS /var -> /private/var aliases resolve without bypassing inner walks.
+    let rel_pre = relative_lexical_path(&canon_ws, &joined, candidate_path).or_else(|err| {
+        if let Some(lex_ws) = lexical_workspace_root {
+            relative_lexical_path(lex_ws, &joined, candidate_path)
+        } else {
+            Err(err)
+        }
+    })?;
     let mut walk = canon_ws.clone();
     let mut comps = rel_pre.components().peekable();
     while let Some(comp) = comps.next() {
@@ -459,9 +468,8 @@ pub fn resolve_confined_file(workspace_root: &Path, raw_path: &str) -> Result<(P
         }
     }
 
-    // Canonicalize after checking leaf + intermediate symlinks so Windows verbatim (\\?\)
-    // vs disk (F:\) prefixes match cleanly when stripping workspace root.
-    let canon_file = joined
+    // Canonicalize the walked path under canon_ws after checking leaf + intermediate symlinks.
+    let canon_file = walk
         .canonicalize()
         .map_err(|e| format!("Failed to canonicalize '{}': {e}", candidate_path.display()))?;
     let rel = canon_file
@@ -630,10 +638,13 @@ pub fn merge_line_ranges(existing: &[[u64; 2]], added: Option<[u64; 2]>) -> Vec<
 pub struct CompactStore {
     conn: Connection,
     workspace_root: PathBuf,
+    lexical_workspace_root: PathBuf,
 }
 
 impl CompactStore {
     pub fn open(db_path: &Path, workspace_root: &Path) -> Result<Self, String> {
+        let lexical_workspace_root = std::path::absolute(workspace_root)
+            .map_err(|e| format!("Failed to resolve workspace root '{}': {e}", workspace_root.display()))?;
         let canon_ws = workspace_root
             .canonicalize()
             .map_err(|e| format!("Failed to canonicalize workspace root: {e}"))?;
@@ -655,6 +666,7 @@ impl CompactStore {
         Ok(Self {
             conn,
             workspace_root: canon_ws,
+            lexical_workspace_root,
         })
     }
 
@@ -867,7 +879,11 @@ impl CompactStore {
             "write" | "file.write" => "write",
             other => return Err(format!("Unsupported file action '{other}' (expected read|edit|write)")),
         };
-        let (canon_file, rel_path) = resolve_confined_file(&self.workspace_root, raw_path)?;
+        let (canon_file, rel_path) = resolve_confined_file_with_alias(
+            &self.workspace_root,
+            Some(&self.lexical_workspace_root),
+            raw_path,
+        )?;
         let (hash, size) = hash_file(&canon_file)?;
 
         let existing: Option<(String, i64)> = self
@@ -959,7 +975,7 @@ impl CompactStore {
             let (rel_path, last_action, ranges_json, edit_count, observed_sha256, size_i64, updated_at_ms) =
                 row.map_err(|e| format!("Failed to decode file_facts row: {e}"))?;
             let read_ranges: Vec<[u64; 2]> = serde_json::from_str(&ranges_json).unwrap_or_default();
-            let freshness = match resolve_confined_file(&self.workspace_root, &rel_path) {
+            let freshness = match resolve_confined_file_with_alias(&self.workspace_root, None, &rel_path) {
                 Ok((canon, _)) => match hash_file(&canon) {
                     Ok((cur_sha, _)) if cur_sha == observed_sha256 => FileFreshness::Fresh,
                     Ok((cur_sha, _)) => FileFreshness::ModifiedOnDisk {
@@ -1563,5 +1579,34 @@ mod tests {
             classify_unverified_file(&ws, "intact.rs", "access denied".to_owned()),
             FileFreshness::Unreadable { .. }
         ));
+
+        // Lexical workspace aliases (e.g. Windows 8.3 short paths or macOS /var -> /private/var)
+        // must still resolve paths inside canon_ws while rejecting paths outside the alias.
+        let alias_ws = if cfg!(windows) {
+            PathBuf::from(r"C:\ALIAS~1\ws")
+        } else {
+            PathBuf::from("/var/alias/ws")
+        };
+        let alias_target = alias_ws.join("intact.rs");
+        let (_, rel_via_alias) = resolve_confined_file_with_alias(
+            &ws,
+            Some(&alias_ws),
+            &alias_target.to_string_lossy(),
+        )
+        .unwrap();
+        assert_eq!(rel_via_alias, "intact.rs");
+
+        let outside_alias = if cfg!(windows) {
+            PathBuf::from(r"C:\ALIAS~1\other\intact.rs")
+        } else {
+            PathBuf::from("/var/alias/other/intact.rs")
+        };
+        let alias_err = resolve_confined_file_with_alias(
+            &ws,
+            Some(&alias_ws),
+            &outside_alias.to_string_lossy(),
+        )
+        .unwrap_err();
+        assert!(alias_err.contains("does not reside directly inside workspace root"));
     }
 }
