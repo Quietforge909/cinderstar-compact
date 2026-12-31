@@ -1,0 +1,25 @@
+{
+  "id": "cinderstar-compact",
+  "name": "Cinderstar Compact",
+  "version": "0.1.0",
+  "kind": "context-engine",
+  "description": "Zero-drift compaction memory core (pinned Turn-1 rules, atomic N1..Nk notes, deterministic SHA-256 FILE_FACTS).",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "binaryPath": {
+        "type": "string",
+        "default": "cinderstar-compact",
+        "description": "Path to the cinderstar-compact executable."
+      },
+      "dbPath": {
+        "type": "string",
+        "description": "Optional SQLite DB path (must be outside workspace root)."
+      }
+    }
+  },
+  "contracts": {
+    "contextEngines": ["cinderstar-compact"]
+  }
+}

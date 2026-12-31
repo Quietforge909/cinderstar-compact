@@ -1,0 +1,7 @@
+{
+  "name": "cinderstar-compact",
+  "version": "0.1.0",
+  "description": "Zero-drift compaction memory core (pinned Turn-1 rules, atomic N1..Nk notes, deterministic SHA-256 FILE_FACTS).",
+  "license": "MIT",
+  "hooks": "./hooks/hooks.json"
+}

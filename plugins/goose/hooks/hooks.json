@@ -1,0 +1,36 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cinderstar-compact hook user-prompt --format goose"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Read|Edit|Write|developer__text_editor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cinderstar-compact hook post-tool --format goose"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cinderstar-compact hook post-compact --format goose"
+          }
+        ]
+      }
+    ]
+  }
+}

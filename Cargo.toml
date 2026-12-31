@@ -1,0 +1,35 @@
+[package]
+name = "cinderstar-compact"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+readme = "README.md"
+description = "Zero-drift compaction memory core (pinned Turn-1 rules, atomic N1..Nk notes, deterministic SHA-256 FILE_FACTS) for OpenClaw, OpenCode, Codex CLI, Goose, and MCP."
+repository = "https://github.com/Quietforge909/cinderstar-compact"
+keywords = ["ai", "agent", "mcp", "compaction", "memory"]
+categories = ["command-line-utilities", "development-tools"]
+
+[dependencies]
+rusqlite = { version = "0.40", default-features = false, features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = { version = "0.11", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+
+[profile.release]
+codegen-units = 16
+lto = "thin"
+strip = "debuginfo"

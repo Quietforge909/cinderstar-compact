@@ -1,0 +1,36 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cinderstar-compact hook user-prompt --format codex"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Read|Edit|Write|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cinderstar-compact hook post-tool --format codex"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cinderstar-compact hook post-compact --format codex"
+          }
+        ]
+      }
+    ]
+  }
+}
